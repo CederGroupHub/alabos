@@ -17,6 +17,12 @@ from alab_management.dashboard.position_conflict import (
 from alab_management.dashboard.restart_cleanup import (
     handle_restart_cleanup_user_input_response,
 )
+from alab_management.dashboard.stuck_sieve_vial import (
+    handle_stuck_sieve_vial_response,
+)
+from alab_management.dashboard.stuck_ncap_retry import (
+    handle_stuck_ncap_retry_response,
+)
 from alab_management.utils.data_objects import get_completed_collection
 from alab_management.utils.time import format_pacific, interpret_stored_datetime
 
@@ -180,6 +186,12 @@ def submit_user_input():
             request_doc, data["response"]
         )
         handle_position_conflict_user_input_response(
+            request_doc, data["response"]
+        )
+        handle_stuck_sieve_vial_response(
+            request_doc, data["response"]
+        )
+        handle_stuck_ncap_retry_response(
             request_doc, data["response"]
         )
         handle_restart_cleanup_user_input_response(

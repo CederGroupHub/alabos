@@ -53,6 +53,14 @@ def cleanup_lab(
             logger.info(f'Removing database {database_name}')
             _GetMongoCollection.init()
             _GetMongoCollection.client.drop_database(database_name)
+            configured = config["general"]["name"] + (
+                "_sim" if config.is_sim_mode() else ""
+            )
+            # The device and sample-position drops below follow the process
+            # database. A named drop of another database, such as Alab_sim from
+            # a live-lab test run, must not empty the lab that is configured.
+            if database_name != configured:
+                return True
 
         # if sim_mode != AlabOSConfig().is_sim_mode() or database_name == "Alab":
         #     print("Wrong name of database. Hence, not removed.")

@@ -29,7 +29,9 @@ import {
   control_refresh_definitions,
   get_control_config,
   get_lab_idle,
+  get_lab_preferences,
   put_control_config,
+  put_lab_preferences,
   reset_lab,
 } from "../../api_routes";
 
@@ -224,6 +226,8 @@ export default function LabSettings() {
   const [reasons, setReasons] = useState([]);
   const [controlAvailable, setControlAvailable] = useState(null);
   const [config, setConfig] = useState(null);
+  const [preferences, setPreferences] = useState(null);
+  const [prefsBusy, setPrefsBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
@@ -264,14 +268,28 @@ export default function LabSettings() {
     }
   }, []);
 
+  const refreshPreferences = useCallback(async () => {
+    try {
+      const res = await get_lab_preferences();
+      if (res?.status === "success" && res.data) {
+        setPreferences(res.data);
+        return;
+      }
+      setPreferences(null);
+    } catch {
+      setPreferences(null);
+    }
+  }, []);
+
   useEffect(() => {
     refreshIdle();
     refreshControl();
+    refreshPreferences();
     const interval = setInterval(() => {
       refreshIdle();
     }, 5000);
     return () => clearInterval(interval);
-  }, [refreshIdle, refreshControl]);
+  }, [refreshIdle, refreshControl, refreshPreferences]);
 
   const setOk = (text) => {
     setMessage(text);
@@ -292,6 +310,33 @@ export default function LabSettings() {
     }
     setConfig(data.config || next);
     setOk("Saved advanced settings.");
+  };
+
+  const startToEnd = preferences
+    ? preferences.expand_composites === false
+    : false;
+
+  const saveStartToEnd = async (checked) => {
+    setPrefsBusy(true);
+    try {
+      const { ok, data } = await put_lab_preferences({
+        expand_composites: !checked,
+      });
+      if (!ok || data?.status === "error") {
+        setFail(data?.reason || data?.error || "Failed to save preference");
+        return;
+      }
+      setPreferences(data.data || data);
+      setOk(
+        checked
+          ? "New submissions: one sample start-to-end (monolith Recover/XRD/Ending)."
+          : "New submissions: leaf chains can interleave across samples."
+      );
+    } catch (err) {
+      setFail(String(err.message || err));
+    } finally {
+      setPrefsBusy(false);
+    }
   };
 
   return (
@@ -326,6 +371,40 @@ export default function LabSettings() {
           {error}
         </Alert>
       )}
+
+      <ActionCard
+        title="Sample run order"
+        facts={[
+          {
+            label: "Applies to",
+            text: "New submissions only (already-queued experiments keep their task graph).",
+          },
+          {
+            label: "On",
+            text: "Recover / Diffraction / Ending stay as one task each, so a sample tends to finish that stage start-to-end before another starts it.",
+          },
+          {
+            label: "Off",
+            text: "Those stages expand into leaf subtasks that can interleave across samples (e.g. all shakes, then all next steps).",
+          },
+        ]}
+        actions={
+          <FormControlLabel
+            control={
+              <Switch
+                checked={startToEnd}
+                disabled={preferences == null || prefsBusy}
+                onChange={(e) => saveStartToEnd(e.target.checked)}
+              />
+            }
+            label={
+              startToEnd
+                ? "One sample start-to-end (on)"
+                : "Cross-sample leaf chains (off)"
+            }
+          />
+        }
+      />
 
       <ActionCard
         title="Reset lab software"

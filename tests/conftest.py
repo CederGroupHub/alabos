@@ -1,6 +1,10 @@
+import os
 import sys
 from contextlib import suppress
 from pathlib import Path
+
+# Tests must not follow a live-lab SIM_MODE_FLAG=False into the Alab database.
+os.environ["SIM_MODE_FLAG"] = "True"
 
 # Add the project root to the Python path
 project_root = Path(__file__).parent.parent

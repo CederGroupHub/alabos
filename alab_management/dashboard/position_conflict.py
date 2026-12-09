@@ -7,6 +7,8 @@ from typing import Any
 from bson import ObjectId
 
 from alab_management.dashboard.lab_views import sample_view, user_input_view
+from alab_management.user_input import UserRequestStatus
+from alab_management.utils.time import utc_now
 
 CLEAR_POSITION_CONFLICT_ACTION = "clear_position_conflict"
 CLEAR_POSITIONS_OPTION = "Clear conflicting position(s)"
@@ -85,21 +87,39 @@ def _build_prompt(diagnosis: dict[str, Any]) -> str:
 
 
 def clear_position_conflict_blockers(blockers: list[dict[str, Any]]):
-    """Clear occupancy and/or release locks for the listed blocker positions."""
+    """Clear leftover occupancy or a stale lock.
+
+    The resource manager can assign the slot in the gap after the occupying
+    sample is moved off and before this function returns. Only a lock that is
+    still the same one observed at the start of the clear is released. A lock
+    taken by the waiting task in that gap is left in place.
+    """
     for blocker in blockers:
         position = blocker.get("position")
         if not position:
             continue
+        before = sample_view.get_sample_position(position)
+        if before is None:
+            continue
+        lock_before = before.get("task_id")
+
         reason = blocker.get("reason")
         sample_id = blocker.get("sample_id")
         if reason == "OCCUPIED" and sample_id:
-            sample_view.move_sample(ObjectId(sample_id), None)
-        # Always unlock after clear so a stale lock cannot re-block allocation.
-        if (
-            sample_view.get_sample_position(position) is not None
-            and sample_view.is_locked_position(position)
-        ):
-            sample_view.release_sample_position(position)
+            try:
+                sample = sample_view.get_sample(ObjectId(sample_id))
+            except ValueError:
+                sample = None
+            if sample is not None and sample.position == position:
+                sample_view.move_sample(ObjectId(sample_id), None)
+
+        after = sample_view.get_sample_position(position)
+        if after is None:
+            continue
+        lock_after = after.get("task_id")
+        if lock_after is None or lock_after != lock_before:
+            continue
+        sample_view.release_sample_position(position)
 
 
 def unblock_position_conflict_blockers(blockers: list[dict[str, Any]]):
@@ -133,6 +153,78 @@ def handle_position_conflict_user_input_response(
     clear_position_conflict_blockers(context.get("blockers") or [])
 
 
+def instrument_pause_is_active(devices: list[dict[str, Any]]) -> bool:
+    """True when an operator has paused an instrument.
+
+    A device paused only while alabos is still connecting to it does not count.
+    """
+    for device in devices:
+        if device.get("pause_status") not in {"PAUSED", "REQUESTED"}:
+            continue
+        attributes = device.get("attributes") or {}
+        if attributes.get("connection_status") == "connecting":
+            continue
+        return True
+    return False
+
+
+def dismiss_position_conflict_prompts() -> int:
+    """Close pending position-conflict prompts so a paused wait stays quiet."""
+    result = user_input_view._input_collection.update_many(
+        {
+            "status": UserRequestStatus.PENDING.value,
+            "request_context.action": CLEAR_POSITION_CONFLICT_ACTION,
+        },
+        {
+            "$set": {
+                "status": UserRequestStatus.FULLFILLED.value,
+                "response": KEEP_WAITING_OPTION,
+                "note": "Waiting while an instrument is paused.",
+                "last_updated": utc_now(),
+            }
+        },
+    )
+    return int(result.modified_count)
+
+
+# One-slot stations that the next task is expected to wait for. The request
+# retries on its own, so these waits do not raise an operator prompt.
+SILENT_WAIT_POSITIONS = frozenset(
+    {
+        "DASH_reposition_vial",
+        "DASH_powder_dispensing_xrd",
+        "DASH_shaker",
+        "DASH_shaker/gripper_slot",
+    }
+)
+
+
+def shortages_are_silent_station_wait(diagnosis: dict[str, Any]) -> bool:
+    """True when every missing position is a single station held during a move.
+
+    The resource request keeps retrying, so the next sample waits without an
+    operator prompt.
+    """
+    shortages = diagnosis.get("shortages") or []
+    if not shortages:
+        return False
+    return all(
+        shortage.get("prefix") in SILENT_WAIT_POSITIONS and not shortage.get("exact")
+        for shortage in shortages
+    )
+
+
+def shortages_are_only_reposition_vial(diagnosis: dict[str, Any]) -> bool:
+    """True when the only missing station is the single vial reposition nest."""
+    shortages = diagnosis.get("shortages") or []
+    if not shortages:
+        return False
+    return all(
+        shortage.get("prefix") == "DASH_reposition_vial" and not shortage.get("exact")
+        for shortage in shortages
+    )
+
+
 def ensure_position_conflict_user_input(
     *,
     task_id: ObjectId,
@@ -156,12 +248,15 @@ def ensure_position_conflict_user_input(
 
     allow_clear = bool(diagnosis.get("allow_clear"))
     allow_unblock_blocked = bool(diagnosis.get("allow_unblock_blocked"))
+    # A prompt whose only button is Keep waiting is not shown. The resource
+    # request retries until the position is free.
+    if not allow_clear and not allow_unblock_blocked:
+        return
     options: list[str] = []
     if allow_unblock_blocked:
         options.append(UNBLOCK_POSITIONS_OPTION)
     if allow_clear:
         options.append(CLEAR_POSITIONS_OPTION)
-    options.append(KEEP_WAITING_OPTION)
 
     user_input_view.insert_request(
         task_id=task_id,

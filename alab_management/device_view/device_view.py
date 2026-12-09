@@ -657,20 +657,40 @@ class DeviceView:
         return DeviceTaskStatus[device_entry["status"]]
 
     def occupy_device(self, device: BaseDevice | str, task_id: ObjectId):
-        """Occupy a device with given task id."""
-        self._update_status(
-            device=device,
-            required_status=DeviceTaskStatus.IDLE,
-            target_status=DeviceTaskStatus.OCCUPIED,
-            task_id=task_id,
-        )
+        """Occupy a device with given task id.
+
+        The update matches only a free device, or a device this task already
+        holds. Two tasks cannot both be told they own it.
+        """
         device_name = device.name if isinstance(device, BaseDevice) else device
-        # Wait until the device status has been updated to OCCUPIED
-        while (
-            self.get_status(device_name=device_name).name
-            != DeviceTaskStatus.OCCUPIED.name
-        ):
-            time.sleep(0.5)
+        result = self._device_collection.update_one(
+            {
+                "name": device_name,
+                "$or": [
+                    {
+                        "status": DeviceTaskStatus.IDLE.name,
+                        "task_id": None,
+                        "pause_status": DevicePauseStatus.RELEASED.name,
+                    },
+                    {"task_id": task_id},
+                ],
+            },
+            {
+                "$set": {
+                    "status": DeviceTaskStatus.OCCUPIED.name,
+                    "task_id": task_id,
+                    "last_updated": utc_now(),
+                }
+            },
+        )
+        if result.matched_count == 0:
+            current = self.get_device(device_name)
+            raise ValueError(
+                f"Device's current status ({current['status']}) is "
+                f"not in allowed set of statuses ['IDLE']. "
+                f"Cannot change status to {DeviceTaskStatus.OCCUPIED.name}. "
+                f"Occupied by task {current.get('task_id')}."
+            )
 
     def get_devices_by_task(self, task_id: ObjectId | None) -> list[BaseDevice]:
         """Get devices given a task id (regardless of its status!)."""
@@ -934,6 +954,26 @@ class DeviceView:
             },
         )
 
+    def accept_pause_request(self, device_name: str) -> bool:
+        """Turn a requested pause into a pause without releasing the current task.
+
+        Status and task_id are left unchanged, so the sample that holds the
+        device keeps it. Returns False when the pause is no longer requested.
+        """
+        result = self._device_collection.update_one(
+            {
+                "name": device_name,
+                "pause_status": DevicePauseStatus.REQUESTED.name,
+            },
+            {
+                "$set": {
+                    "pause_status": DevicePauseStatus.PAUSED.name,
+                    "last_updated": utc_now(),
+                }
+            },
+        )
+        return result.modified_count == 1
+
     def unpause_device(self, device_name: str):
         """Unpause a device."""
         # with self._lock():
@@ -943,8 +983,13 @@ class DeviceView:
             "last_updated": utc_now(),
         }
 
-        # Unless the device is currently paused, we will leave its task status unchanged.
-        if DevicePauseStatus[device["pause_status"]] == DevicePauseStatus.PAUSED:
+        # A pause that started while the device was idle has no holder, so releasing
+        # it makes the device idle again. A pause taken between programs still has
+        # the sample's task_id; leave that reservation OCCUPIED.
+        if (
+            DevicePauseStatus[device["pause_status"]] == DevicePauseStatus.PAUSED
+            and device.get("task_id") is None
+        ):
             update_dict.update(
                 {
                     "status": DeviceTaskStatus.IDLE.name,

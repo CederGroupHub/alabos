@@ -17,7 +17,10 @@ from alab_management.dashboard.manual_control import (
     is_manually_claimed,
 )
 from alab_management.dashboard.position_conflict import (
+    dismiss_position_conflict_prompts,
     ensure_position_conflict_user_input,
+    instrument_pause_is_active,
+    shortages_are_silent_station_wait,
 )
 from alab_management.device_view.device_view import DeviceView
 from alab_management.logger import DBLogger
@@ -77,14 +80,29 @@ class ResourceManager(RequestMixin):
 
     def _loop(self):
         self.handle_released_resources()
+        if self._operator_pause_active():
+            # A paused instrument keeps its sample positions. Waiting tasks retry
+            # on the next pass; do not raise a position-conflict prompt for that.
+            dismiss_position_conflict_prompts()
         if not self._pause_resource_assigning:
             self.handle_requested_resources()
+
+    def _operator_pause_active(self) -> bool:
+        devices = []
+        for name in self.device_view.get_paused_devices():
+            try:
+                devices.append(self.device_view.get_device(name))
+            except ValueError:
+                continue
+        return instrument_pause_is_active(devices)
 
     def handle_released_resources(self):
         """Release the resources."""
         for request in self.get_requests_by_status(RequestStatus.NEED_RELEASE):
-            devices = request["assigned_devices"]
-            sample_positions = request["assigned_sample_positions"]
+            # Requests that fail before assignment leave these fields as None.
+            # Releasing must not crash the resource-manager thread.
+            devices = request.get("assigned_devices") or {}
+            sample_positions = request.get("assigned_sample_positions") or {}
             self._release_devices(devices)
             self._release_sample_positions(sample_positions)
             self.update_request_status(
@@ -232,11 +250,21 @@ class ResourceManager(RequestMixin):
         )
 
         if request_entry is not None:
-            # label the resources as occupied
-            self._occupy_devices(devices=devices, task_id=task_id)
-            self._occupy_sample_positions(
-                sample_positions=sample_positions, task_id=task_id
-            )
+            # label the resources as occupied. If another task won the device
+            # between the availability check and this write, leave the request
+            # pending so this task waits instead of driving the arm.
+            try:
+                self._occupy_devices(devices=devices, task_id=task_id)
+                self._occupy_sample_positions(
+                    sample_positions=sample_positions, task_id=task_id
+                )
+            except Exception as error:
+                cli_logger.warning(
+                    "Request %s could not occupy its devices (%s). It will retry.",
+                    request_entry["_id"],
+                    error,
+                )
+                return
 
             returned_value = self._request_collection.update_one(
                 {"_id": request_entry["_id"], "status": RequestStatus.PENDING.name},
@@ -256,19 +284,33 @@ class ResourceManager(RequestMixin):
                 self._release_sample_positions(sample_positions)
 
     def _occupy_devices(self, devices: dict[str, dict[str, Any]], task_id: ObjectId):
-        for device in devices.values():
-            self.device_view.occupy_device(
-                device=cast(str, device["name"]), task_id=task_id
-            )
+        taken: list[dict[str, Any]] = []
+        try:
+            for device in devices.values():
+                self.device_view.occupy_device(
+                    device=cast(str, device["name"]), task_id=task_id
+                )
+                taken.append(device)
+        except Exception:
+            for device in taken:
+                if device.get("need_release", True):
+                    self.device_view.release_device(device["name"])
+            raise
 
     def _occupy_sample_positions(
         self, sample_positions: dict[str, list[dict[str, Any]]], task_id: ObjectId
     ):
-        for sample_positions_ in sample_positions.values():
-            for sample_position_ in sample_positions_:
-                self.sample_view.lock_sample_position(
-                    task_id, cast(str, sample_position_["name"])
-                )
+        locked: list[str] = []
+        try:
+            for sample_positions_ in sample_positions.values():
+                for sample_position_ in sample_positions_:
+                    name = cast(str, sample_position_["name"])
+                    self.sample_view.lock_sample_position(task_id, name)
+                    locked.append(name)
+        except Exception:
+            for name in locked:
+                self.sample_view.release_sample_position(name)
+            raise
 
     def _release_devices(self, devices: dict[str, dict[str, Any]]):
         for device in devices.values():
@@ -312,11 +354,15 @@ class ResourceManager(RequestMixin):
         exact_positions: set[str],
         resource_request_id: ObjectId,
     ):
+        if self._operator_pause_active():
+            return
         diagnosis = self.sample_view.diagnose_sample_position_shortage(
             task_id=task_id,
             sample_positions=sample_positions_request,
             exact_positions=exact_positions,
         )
+        if shortages_are_silent_station_wait(diagnosis):
+            return
         ensure_position_conflict_user_input(
             task_id=task_id,
             resource_request_id=resource_request_id,

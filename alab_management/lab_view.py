@@ -19,6 +19,7 @@ from alab_management.device_view.device import BaseDevice
 from alab_management.experiment_view.experiment_view import ExperimentView
 from alab_management.logger import DBLogger
 from alab_management.resource_manager.resource_requester import ResourceRequester
+from alab_management.sample_task_ownership import caller_may_move_shared_sample
 from alab_management.sample_view.sample import Sample
 from alab_management.sample_view.sample_view import SampleView
 from alab_management.task_view.task import BaseTask
@@ -158,9 +159,12 @@ class LabView:
             for device_type, device_name in devices.items()
         }  # type: ignore
         self._task_view.update_status(task_id=self.task_id, status=TaskStatus.RUNNING)
-        yield devices, sample_positions
-
-        self._resource_requester.release_resources(request_id=request_id)
+        try:
+            yield devices, sample_positions
+        finally:
+            # An exception inside the with (for example a decap give-up) must still
+            # return devices. Positions marked need_release false stay reserved.
+            self._resource_requester.release_resources(request_id=request_id)
 
     def _sample_name_to_id(self, sample_name: str) -> ObjectId:
         """
@@ -221,9 +225,12 @@ class LabView:
                     f"Cannot move sample to the new sample position ({position}) without locking it."
                 )
 
-        # check if this sample is owned by current task
+        # check if this sample is owned by current task, or by another live
+        # task that lists the same sample (the vial return during a scan).
         sample_entry = self.get_sample(sample=sample)
-        if sample_entry.task_id != self._task_id:
+        if not caller_may_move_shared_sample(
+            self._task_id, sample_entry.sample_id, sample_entry.task_id
+        ):
             raise ValueError("Cannot move a sample that does not belong to this task.")
         self._sample_view.move_sample(
             sample_id=sample_entry.sample_id, position=position
@@ -243,9 +250,12 @@ class LabView:
         --------
         :py:meth:`set_sample_in_transit <alab_management.sample_view.sample_view.SampleView.set_sample_in_transit>`
         """
-        # check if this sample is owned by current task
+        # Same shared-owner rule as move_sample. The rack return records the
+        # vial in transit while the scan task is still the stored owner.
         sample_entry = self.get_sample(sample=sample)
-        if sample_entry.task_id != self._task_id:
+        if not caller_may_move_shared_sample(
+            self._task_id, sample_entry.sample_id, sample_entry.task_id
+        ):
             raise ValueError(
                 "Cannot set in-transit for a sample that does not belong to this task."
             )

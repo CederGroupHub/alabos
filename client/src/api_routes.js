@@ -98,6 +98,21 @@ export async function clear_lab_occupancy() {
     return res.json();
 }
 
+export async function get_lab_preferences() {
+    const res = await fetch(LAB_SETTINGS_API + "/preferences", { mode: "cors" });
+    return res.json();
+}
+
+export async function put_lab_preferences(patch) {
+    const res = await fetch(LAB_SETTINGS_API + "/preferences", {
+        method: "PUT",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch || {}),
+    });
+    return res.json().then((data) => ({ ok: res.ok, status: res.status, data }));
+}
+
 export async function control_status() {
     const res = await fetch(CONTROL_API_BASE + "/status", { mode: "cors" });
     return res.json();
@@ -759,6 +774,27 @@ export async function get_submission_recipes() {
 export async function get_labman_loaded_powders() {
     const res = await fetch(SUBMISSIONS_API + "/labman/loaded-powders", {
         mode: "cors",
+    });
+    return submissionsJson(res);
+}
+
+export async function get_labman_quadrants() {
+    const res = await fetch(SUBMISSIONS_API + "/labman/quadrants", {
+        mode: "cors",
+    });
+    return submissionsJson(res);
+}
+
+export function powder_dosing_csv_template_url() {
+    return SUBMISSIONS_API + "/powder-dosing/csv-template";
+}
+
+export async function parse_powder_dosing_csv(csvText) {
+    const res = await fetch(SUBMISSIONS_API + "/powder-dosing/parse-csv", {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csv_text: csvText || "" }),
     });
     return submissionsJson(res);
 }

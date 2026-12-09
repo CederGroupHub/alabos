@@ -834,6 +834,46 @@ class DevicesClient:  # pylint: disable=too-many-instance-attributes
 
         self._timeout = timeout
 
+    def close(self) -> None:
+        """Stop the reply consumer and close the RabbitMQ connection.
+
+        ``DevicesClient`` opens a dedicated AMQP connection per instance. Callers that
+        construct short-lived clients (dashboard routes, one-off scripts) must close them;
+        otherwise each client permanently consumes an ephemeral TCP port until the process
+        exits, which eventually surfaces as ``WinError 10048``.
+        """
+        channel = getattr(self, "_channel", None)
+        conn = getattr(self, "_conn", None)
+        try:
+            if channel is not None and getattr(channel, "is_open", False):
+                # stop_consuming must run on the pika I/O thread.
+                conn.add_callback_threadsafe(channel.stop_consuming)
+        except Exception:  # noqa: BLE001
+            pass
+        thread = getattr(self, "_thread", None)
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        try:
+            if conn is not None and getattr(conn, "is_open", False):
+                conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self._channel = None
+        self._conn = None
+        self._thread = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001
+            pass
+
     def __getitem__(self, device_name: str):
         """Get the device wrapper."""
         return self.create_device_wrapper(device_name=device_name)

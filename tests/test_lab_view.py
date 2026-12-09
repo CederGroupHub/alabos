@@ -113,6 +113,41 @@ class TestLabView(TestCase):
             self.sample_view.get_sample_position_status("furnace_table")[0].name,
         )
 
+    def test_request_resources_releases_when_the_block_raises(self):
+        """A raised exception must not leave the request fulfilled or the device occupied."""
+        from alab_management.utils.data_objects import get_collection
+
+        device_types = {
+            device.__name__: device
+            for device in {device.__class__ for device in self.device_list.values()}
+        }
+        Furnace = device_types["Furnace"]
+        task_id = self.task_view.create_task(
+            **{
+                "task_type": "Heating",
+                "samples": {"sample": ObjectId()},
+                "parameters": {"setpoints": [[10, 600]]},
+            }
+        )
+        lab_view = LabView(task_id=task_id)
+
+        with self.assertRaises(RuntimeError):
+            with lab_view.request_resources({Furnace: {"inside": 1}}, timeout=15):
+                self.assertEqual(
+                    "OCCUPIED", self.device_view.get_status("furnace_1").name
+                )
+                raise RuntimeError("give up inside the resource block")
+
+        self.assertEqual("IDLE", self.device_view.get_status("furnace_1").name)
+        self.assertEqual(
+            "EMPTY",
+            self.sample_view.get_sample_position_status("furnace_1/inside/1")[0].name,
+        )
+        requests = list(get_collection("requests").find({"task_id": task_id}))
+        self.assertTrue(requests)
+        self.assertTrue(all(request["status"] != "FULFILLED" for request in requests))
+        self.assertTrue(all(request["status"] == "RELEASED" for request in requests))
+
     def test_request_resources_empty(self):
         task_id = self.task_view.create_task(
             **{

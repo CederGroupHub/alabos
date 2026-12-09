@@ -522,13 +522,13 @@ def _run_device_command(
     def _call():
         # Bound waits so a wedged device cannot hang Device Control forever.
         # Motor moves use a duration-based timeout (see above).
-        client = DevicesClient(task_id=task_id, timeout=rpc_timeout)
-        return client.call(
-            device_name,
-            method,
-            require_occupation=require_occupation,
-            **validated_params,
-        )
+        with DevicesClient(task_id=task_id, timeout=rpc_timeout) as client:
+            return client.call(
+                device_name,
+                method,
+                require_occupation=require_occupation,
+                **validated_params,
+            )
 
     pool = _DEVICE_ACTUATE_POOL if mode == "actuate" else _DEVICE_READ_POOL
     return _await_in_thread(_call, _pool=pool)

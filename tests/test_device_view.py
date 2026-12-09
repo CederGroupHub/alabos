@@ -260,3 +260,34 @@ class TestDeviceView(TestCase):
             self.assertTrue(attributes.get("disabled"))
             self.assertEqual(attributes.get("disabled_reason"), "connection_failed")
         self.device_view._connection_watcher_stop.set()
+
+    def test_unpause_between_programs_keeps_the_reservation(self):
+        device_name = self.device_names[0]
+        task_id = ObjectId()
+        self.device_view.occupy_device(device_name, task_id)
+        self.device_view.pause_device(device_name)
+        self.assertTrue(self.device_view.accept_pause_request(device_name))
+        entry = self.device_view.get_device(device_name)
+        self.assertEqual(entry["pause_status"], "PAUSED")
+        self.assertEqual(entry["status"], "OCCUPIED")
+        self.assertEqual(entry["task_id"], task_id)
+
+        self.device_view.unpause_device(device_name)
+        entry = self.device_view.get_device(device_name)
+        self.assertEqual(entry["pause_status"], "RELEASED")
+        self.assertEqual(entry["status"], "OCCUPIED")
+        self.assertEqual(entry["task_id"], task_id)
+        self.device_view.release_device(device_name)
+
+    def test_unpause_idle_device_stays_idle(self):
+        device_name = self.device_names[0]
+        self.assertEqual("IDLE", self.device_view.get_status(device_name).name)
+        self.device_view.pause_device(device_name)
+        self.assertEqual(
+            self.device_view.get_device(device_name)["pause_status"], "PAUSED"
+        )
+        self.device_view.unpause_device(device_name)
+        entry = self.device_view.get_device(device_name)
+        self.assertEqual(entry["pause_status"], "RELEASED")
+        self.assertEqual(entry["status"], "IDLE")
+        self.assertIsNone(entry["task_id"])

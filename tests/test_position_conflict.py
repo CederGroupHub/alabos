@@ -8,8 +8,12 @@ from alab_management.dashboard.position_conflict import (
     KEEP_WAITING_OPTION,
     UNBLOCK_POSITIONS_OPTION,
     clear_position_conflict_blockers,
+    dismiss_position_conflict_prompts,
     ensure_position_conflict_user_input,
     handle_position_conflict_user_input_response,
+    instrument_pause_is_active,
+    shortages_are_only_reposition_vial,
+    shortages_are_silent_station_wait,
 )
 
 
@@ -128,8 +132,8 @@ def test_ensure_position_conflict_creates_clear_prompt_for_exact():
 
     insert_mock.assert_called_once()
     kwargs = insert_mock.call_args.kwargs
-    assert CLEAR_POSITIONS_OPTION in kwargs["options"]
-    assert KEEP_WAITING_OPTION in kwargs["options"]
+    assert kwargs["options"] == [CLEAR_POSITIONS_OPTION]
+    assert KEEP_WAITING_OPTION not in kwargs["options"]
     assert kwargs["category"] == "Sample Positions"
     assert kwargs["request_context_extra"]["action"] == CLEAR_POSITION_CONFLICT_ACTION
     assert kwargs["request_context_extra"]["allow_clear"] is True
@@ -168,10 +172,7 @@ def test_ensure_position_conflict_prefix_notify_only():
             diagnosis=_prefix_shortage_diagnosis(),
         )
 
-    kwargs = insert_mock.call_args.kwargs
-    assert kwargs["options"] == [KEEP_WAITING_OPTION]
-    assert kwargs["request_context_extra"]["allow_clear"] is False
-    assert kwargs["request_context_extra"]["blockers"] == []
+    insert_mock.assert_not_called()
 
 
 def test_handle_clear_calls_clear_blockers():
@@ -242,10 +243,16 @@ def test_handle_clear_ignored_when_not_allow_clear():
 
 def test_clear_position_conflict_blockers_occupied_and_locked():
     sample_id = ObjectId()
+    stale_lock = ObjectId()
     move_mock = MagicMock()
     release_mock = MagicMock()
-    get_mock = MagicMock(return_value={"name": "pos"})
-    locked_mock = MagicMock(return_value=True)
+    occupant = MagicMock()
+    occupant.position = "input_rack/slot/3"
+
+    def position_doc(name):
+        if name == "input_rack/slot/3":
+            return {"name": name, "task_id": stale_lock}
+        return {"name": name, "task_id": stale_lock}
 
     with patch(
         "alab_management.dashboard.position_conflict.sample_view.move_sample",
@@ -255,10 +262,10 @@ def test_clear_position_conflict_blockers_occupied_and_locked():
         release_mock,
     ), patch(
         "alab_management.dashboard.position_conflict.sample_view.get_sample_position",
-        get_mock,
+        side_effect=lambda position: position_doc(position),
     ), patch(
-        "alab_management.dashboard.position_conflict.sample_view.is_locked_position",
-        locked_mock,
+        "alab_management.dashboard.position_conflict.sample_view.get_sample",
+        return_value=occupant,
     ):
         clear_position_conflict_blockers(
             [
@@ -279,6 +286,50 @@ def test_clear_position_conflict_blockers_occupied_and_locked():
     assert release_mock.call_count == 2
     release_mock.assert_any_call("input_rack/slot/3")
     release_mock.assert_any_call("input_rack/slot/4")
+
+
+def test_clear_keeps_lock_taken_while_sample_is_cleared():
+    sample_id = ObjectId()
+    new_lock = ObjectId()
+    move_mock = MagicMock()
+    release_mock = MagicMock()
+    occupant = MagicMock()
+    occupant.position = "input_rack/slot/5"
+    calls = {"n": 0}
+
+    def position_doc(_position):
+        calls["n"] += 1
+        # First read is before the sample is moved. The second read is after
+        # the waiting task has locked the now-empty slot.
+        if calls["n"] == 1:
+            return {"name": "input_rack/slot/5", "task_id": None}
+        return {"name": "input_rack/slot/5", "task_id": new_lock}
+
+    with patch(
+        "alab_management.dashboard.position_conflict.sample_view.move_sample",
+        move_mock,
+    ), patch(
+        "alab_management.dashboard.position_conflict.sample_view.release_sample_position",
+        release_mock,
+    ), patch(
+        "alab_management.dashboard.position_conflict.sample_view.get_sample_position",
+        side_effect=position_doc,
+    ), patch(
+        "alab_management.dashboard.position_conflict.sample_view.get_sample",
+        return_value=occupant,
+    ):
+        clear_position_conflict_blockers(
+            [
+                {
+                    "position": "input_rack/slot/5",
+                    "reason": "OCCUPIED",
+                    "sample_id": str(sample_id),
+                }
+            ]
+        )
+
+    move_mock.assert_called_once_with(sample_id, None)
+    release_mock.assert_not_called()
 
 
 def test_ensure_skips_empty_diagnosis():
@@ -315,7 +366,7 @@ def test_ensure_position_conflict_offers_unblock_for_blocked():
         )
 
     kwargs = insert_mock.call_args.kwargs
-    assert kwargs["options"] == [UNBLOCK_POSITIONS_OPTION, KEEP_WAITING_OPTION]
+    assert kwargs["options"] == [UNBLOCK_POSITIONS_OPTION]
     assert kwargs["request_context_extra"]["allow_unblock_blocked"] is True
     assert len(kwargs["request_context_extra"]["blocked_blockers"]) == 1
     assert "operator-blocked" in kwargs["prompt"]
@@ -346,3 +397,86 @@ def test_handle_unblock_calls_unblock_blockers():
             request_doc, UNBLOCK_POSITIONS_OPTION
         )
     unblock_mock.assert_called_once_with(blockers)
+
+
+def test_connecting_device_is_not_an_operator_pause():
+    assert instrument_pause_is_active(
+        [
+            {
+                "pause_status": "PAUSED",
+                "attributes": {"connection_status": "connecting"},
+            }
+        ]
+    ) is False
+    assert instrument_pause_is_active(
+        [{"pause_status": "REQUESTED", "attributes": {}}]
+    ) is True
+
+
+def test_dismiss_position_conflict_prompts_marks_them_waiting():
+    update = MagicMock()
+    update.modified_count = 2
+    collection = MagicMock()
+    collection.update_many.return_value = update
+    with patch(
+        "alab_management.dashboard.position_conflict.user_input_view._input_collection",
+        collection,
+    ):
+        assert dismiss_position_conflict_prompts() == 2
+    query = collection.update_many.call_args.args[0]
+    change = collection.update_many.call_args.args[1]["$set"]
+    assert query["request_context.action"] == CLEAR_POSITION_CONFLICT_ACTION
+    assert change["response"] == KEEP_WAITING_OPTION
+    assert change["status"] == "fulfilled"
+
+
+def test_reposition_vial_wait_does_not_need_a_prompt():
+    assert shortages_are_only_reposition_vial(
+        {
+            "shortages": [
+                {"prefix": "DASH_reposition_vial", "exact": False, "blockers": []}
+            ]
+        }
+    )
+    assert not shortages_are_only_reposition_vial(
+        {
+            "shortages": [
+                {"prefix": "DASH_reposition_vial", "exact": False},
+                {"prefix": "DASH_capper/vial_slot", "exact": True},
+            ]
+        }
+    )
+    assert not shortages_are_only_reposition_vial({"shortages": []})
+
+
+def test_powder_station_wait_does_not_need_a_prompt():
+    powder_only = {
+        "shortages": [
+            {"prefix": "DASH_powder_dispensing_xrd", "exact": False, "blockers": []}
+        ]
+    }
+    assert shortages_are_silent_station_wait(powder_only)
+    assert not shortages_are_only_reposition_vial(powder_only)
+    assert shortages_are_silent_station_wait(
+        {
+            "shortages": [
+                {"prefix": "DASH_reposition_vial", "exact": False},
+                {"prefix": "DASH_powder_dispensing_xrd", "exact": False},
+            ]
+        }
+    )
+    assert not shortages_are_silent_station_wait(
+        {
+            "shortages": [
+                {"prefix": "DASH_powder_dispensing_xrd", "exact": False},
+                {"prefix": "DASH_capper/vial_slot", "exact": True},
+            ]
+        }
+    )
+    assert shortages_are_silent_station_wait(
+        {
+            "shortages": [
+                {"prefix": "DASH_shaker/gripper_slot", "exact": False, "blockers": []}
+            ]
+        }
+    )

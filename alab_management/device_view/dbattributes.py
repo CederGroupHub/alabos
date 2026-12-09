@@ -142,8 +142,17 @@ class ListInDatabase:
                 f"Device {self.device_name} does not contain data at {self.db_projection}!"
             )
         return_value = value
-        for key in self.db_projection.split("."):
-            return_value = return_value[key]
+        try:
+            for key in self.db_projection.split("."):
+                return_value = return_value[key]
+        except (KeyError, TypeError):
+            # A new list attribute is not written until setup_lab or the first
+            # successful read. Seed the default instead of raising KeyError.
+            seeded = list(self.default_value)
+            self._collection.update_one(
+                self.db_filter, {"$set": {self.db_projection: seeded}}
+            )
+            return seeded
 
         # for val in return_value:
         #     if isinstance(val, dict):
@@ -338,8 +347,15 @@ class DictInDatabase:
                 f"Device {self.device_name} does not contain data at {self.db_projection}!"
             )
         return_value = value
-        for key in self.db_projection.split("."):
-            return_value = return_value[key]
+        try:
+            for key in self.db_projection.split("."):
+                return_value = return_value[key]
+        except (KeyError, TypeError):
+            seeded = dict(self.default_value)
+            self._collection.update_one(
+                self.db_filter, {"$set": {self.db_projection: seeded}}
+            )
+            return seeded
 
         for key, val in return_value.items():
             if isinstance(val, dict):
@@ -367,8 +383,15 @@ class DictInDatabase:
             raise ValueError(
                 f"Device {self.device_name} does not contain data at {self.db_projection}!"
             )
-        for key in self.db_projection.split("."):
-            value = value[key]
+        try:
+            for key in self.db_projection.split("."):
+                value = value[key]
+        except (KeyError, TypeError):
+            seeded = dict(self.default_value)
+            self._collection.update_one(
+                self.db_filter, {"$set": {self.db_projection: seeded}}
+            )
+            return seeded
         return value
 
     def clear(self):

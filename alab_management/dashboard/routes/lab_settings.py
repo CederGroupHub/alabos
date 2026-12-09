@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
+from alab_management.lab_preferences import (
+    get_lab_preferences,
+    set_lab_preferences,
+)
 from alab_management.lab_reset import (
     LabNotIdleError,
     clear_lab_occupancy,
@@ -20,6 +24,27 @@ lab_settings_bp = Blueprint(
 def lab_idle():
     """Return whether the lab is idle enough for destructive settings actions."""
     return jsonify({"status": "success", "data": get_lab_idle_status()})
+
+
+@lab_settings_bp.route("/preferences", methods=["GET"])
+def lab_preferences_get():
+    """Return persistent lab-wide preferences (submission / scheduling defaults)."""
+    return jsonify({"status": "success", "data": get_lab_preferences()})
+
+
+@lab_settings_bp.route("/preferences", methods=["PUT", "POST"])
+def lab_preferences_put():
+    """Update lab-wide preferences. Body: JSON object of known keys only."""
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "reason": "JSON object required"}), 400
+    try:
+        data = set_lab_preferences(payload)
+    except ValueError as exc:
+        return jsonify({"status": "error", "reason": str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"status": "error", "reason": str(exc)}), 500
+    return jsonify({"status": "success", "data": data})
 
 
 @lab_settings_bp.route("/clear_occupancy", methods=["POST"])

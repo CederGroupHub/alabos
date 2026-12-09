@@ -13,6 +13,7 @@ from dramatiq_abort import Abort
 from pydantic import BaseModel, ValidationError
 
 from alab_management.logger import DBLogger
+from alab_management.sample_task_ownership import release_sample_from_ending_task
 from alab_management.sample_view import SampleView
 from alab_management.task_view import BaseTask, TaskStatus, TaskView
 from alab_management.task_view.task import TaskCancelledError
@@ -318,9 +319,12 @@ def run_task(task_id_str: str):
         )
         cli_logger.info(f"Task {task_type} ({task_id}) completed successfully.")
     finally:
+        # Drop any FULFILLED request the task body did not release before the next
+        # task is allowed to become READY. Already released requests are left alone.
+        lab_view.release_all_resources()
         for sample in task_entry["samples"]:
-            sample_view.update_sample_task_id(
-                task_id=None, sample_id=sample["sample_id"]
+            release_sample_from_ending_task(
+                sample_id=sample["sample_id"], ending_task_id=task_id
             )
         # Preserve a dashboard force-cancel if the worker decided ERROR after Abort
         # teardown raised something other than Abort/TaskCancelledError.

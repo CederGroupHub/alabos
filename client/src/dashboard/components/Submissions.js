@@ -42,9 +42,12 @@ import {
   get_freeform_devices,
   get_freeform_job,
   get_labman_loaded_powders,
+  get_labman_quadrants,
   get_sample_position_racks,
   get_composer_catalog,
   get_submission_recipes,
+  parse_powder_dosing_csv,
+  powder_dosing_csv_template_url,
   preview_submission_workflow,
   resolve_submission_samples,
   submit_submission_workflow,
@@ -94,7 +97,7 @@ const STAGE_DEFS = [
     key: 'powder_dosing',
     label: 'Powder dosing (Labman)',
     help:
-      'Labman weighs and doses precursors into a crucible (composition, mass, ethanol, mix, dry, transfer). Use this to make a new sample. Cannot be combined with Starting position.',
+      'Labman weighs and doses precursors into a crucible (composition, mass, ethanol, mix, dry, transfer). Can run alone — crucibles stay on Labman/BFT with no remove-from-lab prompt. Cannot be combined with Starting position.',
   },
   {
     key: 'starting',
@@ -124,7 +127,7 @@ const STAGE_DEFS = [
     key: 'ending',
     label: 'Ending',
     help:
-      'Finish the workflow: optionally print and verify a QR label on the vial (“Label vial at ending”), then put the sample away in storage / return slot so it leaves the active lab path cleanly. Skip if you only want intermediate results and will continue later.',
+      'Optional finish step: ask an operator to remove the sample from the lab and clear its position (vial labeling is currently skipped). Leave off for Powder dosing only — dosed crucibles stay where Labman left them.',
   },
 ];
 
@@ -175,7 +178,7 @@ function defaultStages() {
   return {
     ...emptyStages(),
     powder_dosing: true,
-    ending: true,
+    ending: false,
   };
 }
 
@@ -272,6 +275,65 @@ function ColumnHeaderLabel({ label, help, min, max }) {
       <span>{label}</span>
       <HelpHintIcon help={tip} />
     </Stack>
+  );
+}
+
+const SAMPLE_COL_MIN_WIDTH = 72;
+
+function ResizableHeaderCell({ width, onResize, children, sx }) {
+  const dragRef = useRef({ startX: 0, startWidth: width });
+
+  const onHandleMouseDown = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dragRef.current = { startX: event.clientX, startWidth: width };
+    const onMove = (ev) => {
+      const next = Math.max(
+        SAMPLE_COL_MIN_WIDTH,
+        dragRef.current.startWidth + (ev.clientX - dragRef.current.startX),
+      );
+      onResize(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  return (
+    <TableCell
+      sx={{
+        ...sx,
+        width,
+        minWidth: width,
+        maxWidth: width,
+        position: 'relative',
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+      }}
+    >
+      <Box sx={{ pr: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{children}</Box>
+      <Box
+        onMouseDown={onHandleMouseDown}
+        title="Drag to resize column"
+        sx={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          width: 8,
+          height: '100%',
+          cursor: 'col-resize',
+          zIndex: 3,
+          '&:hover': { bgcolor: 'primary.main', opacity: 0.25 },
+        }}
+      />
+    </TableCell>
   );
 }
 
@@ -488,12 +550,19 @@ export default function Submissions() {
   const [rowsToAdd, setRowsToAdd] = useState(10);
   const [loadedPowders, setLoadedPowders] = useState([]);
   const [loadedPowdersError, setLoadedPowdersError] = useState('');
+  const [labmanQuadrants, setLabmanQuadrants] = useState(null);
+  const [labmanQuadrantsError, setLabmanQuadrantsError] = useState('');
+  const [labmanQuadrantsLoading, setLabmanQuadrantsLoading] = useState(false);
   const [useStepComposer, setUseStepComposer] = useState(false);
   const [composerTasks, setComposerTasks] = useState([]);
   const [composerPresets, setComposerPresets] = useState({});
   const [composerSteps, setComposerSteps] = useState([]);
   const [composerAddType, setComposerAddType] = useState('RecoverCapShake');
   const [loadedPowdersLoading, setLoadedPowdersLoading] = useState(false);
+  const [csvImportBusy, setCsvImportBusy] = useState(false);
+  const [csvImportMessage, setCsvImportMessage] = useState(null);
+  const csvFileInputRef = useRef(null);
+  const [columnWidths, setColumnWidths] = useState({});
 
   const refreshLoadedPowders = async () => {
     setLoadedPowdersLoading(true);
@@ -513,6 +582,27 @@ export default function Submissions() {
       setLoadedPowdersError(String(err?.message || err));
     } finally {
       setLoadedPowdersLoading(false);
+    }
+  };
+
+  const refreshLabmanQuadrants = async () => {
+    setLabmanQuadrantsLoading(true);
+    try {
+      const data = await get_labman_quadrants();
+      if (data?.status === 'success') {
+        setLabmanQuadrants(data);
+        setLabmanQuadrantsError('');
+      } else {
+        setLabmanQuadrants(null);
+        setLabmanQuadrantsError(
+          String(data?.errors || data?.error || 'Could not read Labman quadrants'),
+        );
+      }
+    } catch (err) {
+      setLabmanQuadrants(null);
+      setLabmanQuadrantsError(String(err?.message || err));
+    } finally {
+      setLabmanQuadrantsLoading(false);
     }
   };
 
@@ -579,6 +669,7 @@ export default function Submissions() {
   useEffect(() => {
     if (stages.powder_dosing) {
       refreshLoadedPowders();
+      refreshLabmanQuadrants();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stages.powder_dosing]);
@@ -697,6 +788,35 @@ export default function Submissions() {
 
   const recipeSampleColumns = stageColumns;
 
+  useEffect(() => {
+    setColumnWidths((prev) => {
+      const next = {};
+      recipeSampleColumns.forEach((col) => {
+        const fallback =
+          prev[col.name] ??
+          col.width ??
+          (col.type === 'powder_multi_select' || col.type === 'string_list' ? 220 : 120);
+        next[col.name] = Math.max(SAMPLE_COL_MIN_WIDTH, Number(fallback) || 120);
+      });
+      return next;
+    });
+  }, [recipeSampleColumns]);
+
+  const setColumnWidth = (name, width) => {
+    setColumnWidths((prev) => ({
+      ...prev,
+      [name]: Math.max(SAMPLE_COL_MIN_WIDTH, Math.round(width)),
+    }));
+  };
+
+  const sampleTableMinWidth = useMemo(() => {
+    const cols = recipeSampleColumns.reduce(
+      (sum, col) => sum + (columnWidths[col.name] || col.width || 120),
+      96,
+    );
+    return Math.max(720, cols);
+  }, [recipeSampleColumns, columnWidths]);
+
   const setRecipeSampleCell = (rowIndex, key, value) => {
     setRecipeSampleRows((prev) =>
       prev.map((row, idx) => (idx === rowIndex ? { ...row, [key]: value } : row)),
@@ -718,6 +838,70 @@ export default function Submissions() {
       }
       return prev.filter((_, idx) => idx !== rowIndex);
     });
+  };
+
+  const importPowderDosingCsvText = async (csvText) => {
+    setCsvImportBusy(true);
+    setCsvImportMessage(null);
+    setValidationErrors([]);
+    try {
+      const data = await parse_powder_dosing_csv(csvText);
+      if (data?.status !== 'success') {
+        const errs = Array.isArray(data?.errors)
+          ? data.errors
+          : [String(data?.errors || data?.error || 'CSV parse failed')];
+        setValidationErrors(errs);
+        setCsvImportMessage({
+          severity: 'error',
+          text: `CSV import failed (${errs.length} issue${errs.length === 1 ? '' : 's'}).`,
+        });
+        return;
+      }
+      const imported = (data.rows || []).map((row) =>
+        emptyRecipeSampleRow(recipeSampleColumns, row),
+      );
+      if (!imported.length) {
+        setValidationErrors(['CSV produced no sample rows.']);
+        setCsvImportMessage({ severity: 'error', text: 'CSV produced no sample rows.' });
+        return;
+      }
+      const hasExisting = recipeSampleRows.some(
+        (row) =>
+          String(row.project_name || '').trim() || String(row.sample_index || '').trim(),
+      );
+      if (
+        hasExisting &&
+        !window.confirm(
+          `Replace the current ${recipeSampleRows.length} sample row(s) with ${imported.length} from the CSV?`,
+        )
+      ) {
+        setCsvImportMessage({ severity: 'info', text: 'CSV import cancelled.' });
+        return;
+      }
+      setRecipeSampleRows(imported);
+      setCsvImportMessage({
+        severity: 'success',
+        text: `Imported ${imported.length} sample row${imported.length === 1 ? '' : 's'} from CSV.`,
+      });
+    } catch (err) {
+      setValidationErrors([String(err?.message || err)]);
+      setCsvImportMessage({
+        severity: 'error',
+        text: String(err?.message || err),
+      });
+    } finally {
+      setCsvImportBusy(false);
+    }
+  };
+
+  const onPowderDosingCsvSelected = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    const text = await file.text();
+    await importPowderDosingCsvText(text);
   };
 
   useEffect(() => {
@@ -1318,22 +1502,58 @@ export default function Submissions() {
                   Names become {'{project}_{index}'}.
                 </Typography>
                 {stages.powder_dosing && (
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <Typography variant="body2" color="text.secondary">
-                      Precursors: select from powders loaded on Labman
-                      {loadedPowdersLoading
-                        ? ' (loading…)'
-                        : ` (${loadedPowders.length} available)`}
-                      .
-                    </Typography>
-                    <Button size="small" onClick={refreshLoadedPowders} disabled={loadedPowdersLoading}>
-                      Refresh powders
-                    </Button>
-                    {loadedPowdersError && (
-                      <Alert severity="warning" sx={{ py: 0, flex: '1 1 100%' }}>
-                        {loadedPowdersError}
-                      </Alert>
-                    )}
+                  <Stack spacing={1}>
+                    <Alert severity="info" sx={{ py: 0.5 }}>
+                      <Typography variant="body2">
+                        Labman quadrant: dosing claims the{' '}
+                        <strong>first Empty</strong> quadrant in order Q1→Q2→Q3→Q4
+                        (Empty = cleared on the Labman GUI). You cannot pick a
+                        quadrant in this form.
+                      </Typography>
+                      <Typography variant="body2" sx={{ mt: 0.5 }}>
+                        {labmanQuadrantsLoading
+                          ? 'Checking Labman…'
+                          : labmanQuadrantsError
+                            ? `Could not read live status: ${labmanQuadrantsError}`
+                            : labmanQuadrants?.next_quadrant
+                              ? `Right now Q${labmanQuadrants.next_quadrant} would be used next. Status: ${(
+                                  labmanQuadrants.quadrants || []
+                                )
+                                  .map((q) => `Q${q.index}=${q.status}`)
+                                  .join(', ')}.`
+                              : labmanQuadrants
+                                ? `No Empty quadrant right now. Status: ${(
+                                    labmanQuadrants.quadrants || []
+                                  )
+                                    .map((q) => `Q${q.index}=${q.status}`)
+                                    .join(', ')}. Clear one on the Labman GUI before submit, or the job will wait.`
+                                : 'Live quadrant status unavailable.'}
+                      </Typography>
+                    </Alert>
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Typography variant="body2" color="text.secondary">
+                        Precursors: select from powders loaded on Labman
+                        {loadedPowdersLoading
+                          ? ' (loading…)'
+                          : ` (${loadedPowders.length} available)`}
+                        .
+                      </Typography>
+                      <Button size="small" onClick={refreshLoadedPowders} disabled={loadedPowdersLoading}>
+                        Refresh powders
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={refreshLabmanQuadrants}
+                        disabled={labmanQuadrantsLoading}
+                      >
+                        {labmanQuadrantsLoading ? 'Refreshing…' : 'Refresh quadrants'}
+                      </Button>
+                      {loadedPowdersError && (
+                        <Alert severity="warning" sx={{ py: 0, flex: '1 1 100%' }}>
+                          {loadedPowdersError}
+                        </Alert>
+                      )}
+                    </Stack>
                   </Stack>
                 )}
                 <TableContainer
@@ -1350,7 +1570,8 @@ export default function Submissions() {
                     stickyHeader
                     size="small"
                     sx={{
-                      minWidth: Math.max(720, recipeSampleColumns.length * 120),
+                      minWidth: sampleTableMinWidth,
+                      tableLayout: 'fixed',
                       borderCollapse: 'separate',
                       '& .MuiTableCell-root': {
                         borderColor: 'divider',
@@ -1370,6 +1591,8 @@ export default function Submissions() {
                         <TableCell
                           sx={{
                             width: 48,
+                            minWidth: 48,
+                            maxWidth: 48,
                             bgcolor: 'grey.50',
                             fontWeight: 600,
                             fontSize: 13,
@@ -1378,42 +1601,64 @@ export default function Submissions() {
                         >
                           #
                         </TableCell>
-                        {recipeSampleColumns.map((col) => (
-                          <TableCell
-                            key={col.name}
-                            sx={{
-                              minWidth: col.width || 120,
-                              bgcolor: 'grey.50',
-                              fontWeight: 600,
-                              fontSize: 13,
-                              color: 'text.secondary',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <ColumnHeaderLabel
-                              label={col.label}
-                              help={col.help}
-                              min={col.min}
-                              max={col.max}
-                            />
-                          </TableCell>
-                        ))}
-                        <TableCell sx={{ width: 48, bgcolor: 'grey.50' }} />
+                        {recipeSampleColumns.map((col) => {
+                          const width = columnWidths[col.name] || col.width || 120;
+                          return (
+                            <ResizableHeaderCell
+                              key={col.name}
+                              width={width}
+                              onResize={(next) => setColumnWidth(col.name, next)}
+                              sx={{
+                                bgcolor: 'grey.50',
+                                fontWeight: 600,
+                                fontSize: 13,
+                                color: 'text.secondary',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <ColumnHeaderLabel
+                                label={col.label}
+                                help={col.help}
+                                min={col.min}
+                                max={col.max}
+                              />
+                            </ResizableHeaderCell>
+                          );
+                        })}
+                        <TableCell sx={{ width: 48, minWidth: 48, maxWidth: 48, bgcolor: 'grey.50' }} />
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {recipeSampleRows.map((row, rowIndex) => (
                         <TableRow key={`recipe-sample-row-${rowIndex}`}>
-                          <TableCell sx={{ color: 'text.secondary', fontSize: 14 }}>
+                          <TableCell
+                            sx={{
+                              width: 48,
+                              minWidth: 48,
+                              maxWidth: 48,
+                              color: 'text.secondary',
+                              fontSize: 14,
+                            }}
+                          >
                             {rowIndex + 1}
                           </TableCell>
                           {recipeSampleColumns.map((col) => {
+                            const width = columnWidths[col.name] || col.width || 120;
+                            const cellSx = {
+                              py: 1,
+                              px: 1,
+                              width,
+                              minWidth: width,
+                              maxWidth: width,
+                              overflow: 'hidden',
+                              boxSizing: 'border-box',
+                            };
                             const autofill = noBrowserAutofill(
                               `recipe-${presetId || 'custom'}-${col.name}-${rowIndex}`,
                             );
                             if (col.type === 'boolean') {
                               return (
-                                <TableCell key={col.name} sx={{ py: 1, px: 1 }}>
+                                <TableCell key={col.name} sx={cellSx}>
                                   <Checkbox
                                     checked={Boolean(row[col.name])}
                                     onChange={(event) =>
@@ -1435,7 +1680,7 @@ export default function Submissions() {
                                     .map((part) => part.trim())
                                     .filter(Boolean);
                               return (
-                                <TableCell key={col.name} sx={{ py: 1, px: 1, minWidth: 220 }}>
+                                <TableCell key={col.name} sx={cellSx}>
                                   <Autocomplete
                                     multiple
                                     size="small"
@@ -1485,7 +1730,7 @@ export default function Submissions() {
                               );
                             }
                             return (
-                              <TableCell key={col.name} sx={{ py: 1, px: 1 }}>
+                              <TableCell key={col.name} sx={cellSx}>
                                 <TextField
                                   variant="standard"
                                   fullWidth
@@ -1532,7 +1777,7 @@ export default function Submissions() {
                               </TableCell>
                             );
                           })}
-                          <TableCell>
+                          <TableCell sx={{ width: 48, minWidth: 48, maxWidth: 48 }}>
                             <IconButton
                               aria-label="Remove sample row"
                               onClick={() => removeRecipeSampleRow(rowIndex)}
@@ -1591,6 +1836,41 @@ export default function Submissions() {
                 Preview: {preview.sample_count ?? preview.experiment?.samples?.length ?? 0}{' '}
                 sample(s). {taskSummary(preview.experiment)}
               </Alert>
+            )}
+
+            {stages.powder_dosing && (
+              <Stack spacing={1}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Button
+                    variant="outlined"
+                    disabled={csvImportBusy || busy}
+                    onClick={() => csvFileInputRef.current?.click()}
+                  >
+                    {csvImportBusy ? 'Importing…' : 'Upload CSV'}
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    href={powder_dosing_csv_template_url()}
+                    download="powder_dosing_samples.csv"
+                  >
+                    Download CSV template
+                  </Button>
+                  <input
+                    ref={csvFileInputRef}
+                    type="file"
+                    accept=".csv,text/csv,text/plain"
+                    hidden
+                    onChange={onPowderDosingCsvSelected}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    Fills the sample table above. Powder dispenses use{' '}
+                    <code>PowderName:mass_g</code>.
+                  </Typography>
+                </Stack>
+                {csvImportMessage && (
+                  <Alert severity={csvImportMessage.severity}>{csvImportMessage.text}</Alert>
+                )}
+              </Stack>
             )}
 
             <Stack direction="row" spacing={1}>
