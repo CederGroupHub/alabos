@@ -265,9 +265,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.experiment_cancel.html">alab_management.experiment_cancel module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.experiment_manager.html">alab_management.experiment_manager module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.experiment_reopen.html">alab_management.experiment_reopen module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../alab_management.lab_preferences.html">alab_management.lab_preferences module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.lab_reset.html">alab_management.lab_reset module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.lab_view.html">alab_management.lab_view module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.logger.html">alab_management.logger module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../alab_management.sample_task_ownership.html">alab_management.sample_task_ownership module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.task_actor.html">alab_management.task_actor module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../alab_management.user_input.html">alab_management.user_input module</a></li>
 </ul>
@@ -410,6 +412,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.experiment_view.experiment_view</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExperimentView</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.logger</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBLogger</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.resource_manager.resource_requester</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResourceRequester</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.sample_task_ownership</span><span class="w"> </span><span class="kn">import</span> <span class="n">caller_may_move_shared_sample</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.sample_view.sample</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sample</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.sample_view.sample_view</span><span class="w"> </span><span class="kn">import</span> <span class="n">SampleView</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">alab_management.task_view.task</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseTask</span>
@@ -556,9 +559,12 @@
             <span class="k">for</span> <span class="n">device_type</span><span class="p">,</span> <span class="n">device_name</span> <span class="ow">in</span> <span class="n">devices</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
         <span class="p">}</span>  <span class="c1"># type: ignore</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_task_view</span><span class="o">.</span><span class="n">update_status</span><span class="p">(</span><span class="n">task_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="n">TaskStatus</span><span class="o">.</span><span class="n">RUNNING</span><span class="p">)</span>
-        <span class="k">yield</span> <span class="n">devices</span><span class="p">,</span> <span class="n">sample_positions</span>
-
-        <span class="bp">self</span><span class="o">.</span><span class="n">_resource_requester</span><span class="o">.</span><span class="n">release_resources</span><span class="p">(</span><span class="n">request_id</span><span class="o">=</span><span class="n">request_id</span><span class="p">)</span></div>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">devices</span><span class="p">,</span> <span class="n">sample_positions</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="c1"># An exception inside the with (for example a decap give-up) must still</span>
+            <span class="c1"># return devices. Positions marked need_release false stay reserved.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_resource_requester</span><span class="o">.</span><span class="n">release_resources</span><span class="p">(</span><span class="n">request_id</span><span class="o">=</span><span class="n">request_id</span><span class="p">)</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_sample_name_to_id</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ObjectId</span><span class="p">:</span>
@@ -625,9 +631,12 @@
                     <span class="sa">f</span><span class="s2">"Cannot move sample to the new sample position (</span><span class="si">{</span><span class="n">position</span><span class="si">}</span><span class="s2">) without locking it."</span>
                 <span class="p">)</span>
 
-        <span class="c1"># check if this sample is owned by current task</span>
+        <span class="c1"># check if this sample is owned by current task, or by another live</span>
+        <span class="c1"># task that lists the same sample (the vial return during a scan).</span>
         <span class="n">sample_entry</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_sample</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="n">sample</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">task_id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_task_id</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">caller_may_move_shared_sample</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_task_id</span><span class="p">,</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">sample_id</span><span class="p">,</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">task_id</span>
+        <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot move a sample that does not belong to this task."</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sample_view</span><span class="o">.</span><span class="n">move_sample</span><span class="p">(</span>
             <span class="n">sample_id</span><span class="o">=</span><span class="n">sample_entry</span><span class="o">.</span><span class="n">sample_id</span><span class="p">,</span> <span class="n">position</span><span class="o">=</span><span class="n">position</span>
@@ -650,9 +659,12 @@
 <span class="sd">        --------</span>
 <span class="sd">        :py:meth:`set_sample_in_transit &lt;alab_management.sample_view.sample_view.SampleView.set_sample_in_transit&gt;`</span>
 <span class="sd">        """</span>
-        <span class="c1"># check if this sample is owned by current task</span>
+        <span class="c1"># Same shared-owner rule as move_sample. The rack return records the</span>
+        <span class="c1"># vial in transit while the scan task is still the stored owner.</span>
         <span class="n">sample_entry</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_sample</span><span class="p">(</span><span class="n">sample</span><span class="o">=</span><span class="n">sample</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">task_id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_task_id</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">caller_may_move_shared_sample</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_task_id</span><span class="p">,</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">sample_id</span><span class="p">,</span> <span class="n">sample_entry</span><span class="o">.</span><span class="n">task_id</span>
+        <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"Cannot set in-transit for a sample that does not belong to this task."</span>
             <span class="p">)</span>

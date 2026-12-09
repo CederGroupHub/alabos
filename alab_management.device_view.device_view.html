@@ -268,9 +268,11 @@
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_cancel.html">alab_management.experiment_cancel module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_manager.html">alab_management.experiment_manager module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_reopen.html">alab_management.experiment_reopen module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.lab_preferences.html">alab_management.lab_preferences module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_reset.html">alab_management.lab_reset module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_view.html">alab_management.lab_view module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.logger.html">alab_management.logger module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.sample_task_ownership.html">alab_management.sample_task_ownership module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.task_actor.html">alab_management.task_actor module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.user_input.html">alab_management.user_input module</a></li>
 </ul>
@@ -454,6 +456,7 @@
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView"><code class="docutils literal notranslate"><span class="pre">DeviceView</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.accept_pause_request"><code class="docutils literal notranslate"><span class="pre">DeviceView.accept_pause_request()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.add_devices_to_db"><code class="docutils literal notranslate"><span class="pre">DeviceView.add_devices_to_db()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.close"><code class="docutils literal notranslate"><span class="pre">DeviceView.close()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.device_exists_in_db"><code class="docutils literal notranslate"><span class="pre">DeviceView.device_exists_in_db()</span></code></a></li>
@@ -578,6 +581,19 @@ operator for maintenance or refilling consumables).</p>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>Device view provides API to get/set the status
 of a device as well as request ownership of one device.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="alab_management.device_view.device_view.DeviceView.accept_pause_request">
+<span class="sig-name descname"><span class="pre">accept_pause_request</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">device_name</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/alab_management/device_view/device_view.html#DeviceView.accept_pause_request"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#alab_management.device_view.device_view.DeviceView.accept_pause_request" title="Link to this definition">#</a></dt>
+<dd><p>Turn a requested pause into a pause without releasing the current task.</p>
+<p>Status and task_id are left unchanged, so the sample that holds the
+device keeps it. Returns False when the pause is no longer requested.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></span></p>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="alab_management.device_view.device_view.DeviceView.add_devices_to_db">
 <span class="sig-name descname"><span class="pre">add_devices_to_db</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">devices</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/alab_management/device_view/device_view.html#DeviceView.add_devices_to_db"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#alab_management.device_view.device_view.DeviceView.add_devices_to_db" title="Link to this definition">#</a></dt>
@@ -793,6 +809,8 @@ backward compatibility.
 <dt class="sig sig-object py" id="alab_management.device_view.device_view.DeviceView.occupy_device">
 <span class="sig-name descname"><span class="pre">occupy_device</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">device</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">task_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/alab_management/device_view/device_view.html#DeviceView.occupy_device"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#alab_management.device_view.device_view.DeviceView.occupy_device" title="Link to this definition">#</a></dt>
 <dd><p>Occupy a device with given task id.</p>
+<p>The update matches only a free device, or a device this task already
+holds. Two tasks cannot both be told they own it.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -996,6 +1014,7 @@ status to <code class="docutils literal notranslate"><span class="pre">OCCUPIED<
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView"><code class="docutils literal notranslate"><span class="pre">DeviceView</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.accept_pause_request"><code class="docutils literal notranslate"><span class="pre">DeviceView.accept_pause_request()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.add_devices_to_db"><code class="docutils literal notranslate"><span class="pre">DeviceView.add_devices_to_db()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.close"><code class="docutils literal notranslate"><span class="pre">DeviceView.close()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_view.device_view.DeviceView.device_exists_in_db"><code class="docutils literal notranslate"><span class="pre">DeviceView.device_exists_in_db()</span></code></a></li>

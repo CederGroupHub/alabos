@@ -29,9 +29,11 @@ Submodules
    alab_management.experiment_cancel
    alab_management.experiment_manager
    alab_management.experiment_reopen
+   alab_management.lab_preferences
    alab_management.lab_reset
    alab_management.lab_view
    alab_management.logger
+   alab_management.sample_task_ownership
    alab_management.task_actor
    alab_management.user_input
 

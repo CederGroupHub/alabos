@@ -265,9 +265,11 @@
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_cancel.html">alab_management.experiment_cancel module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_manager.html">alab_management.experiment_manager module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_reopen.html">alab_management.experiment_reopen module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.lab_preferences.html">alab_management.lab_preferences module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_reset.html">alab_management.lab_reset module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_view.html">alab_management.lab_view module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.logger.html">alab_management.logger module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.sample_task_ownership.html">alab_management.sample_task_ownership module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.task_actor.html">alab_management.task_actor module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.user_input.html">alab_management.user_input module</a></li>
 </ul>
@@ -419,6 +421,8 @@
 <h2 id="A">A</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.accept_pause_request">accept_pause_request() (DeviceView method)</a>
+</li>
       <li><a href="alab_management.device_view.device.html#alab_management.device_view.device.add_device">add_device() (in module alab_management.device_view.device)</a>
 </li>
       <li><a href="alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.add_devices_to_db">add_devices_to_db() (DeviceView method)</a>
@@ -575,6 +579,13 @@
 </li>
       </ul></li>
       <li>
+    alab_management.lab_preferences
+
+      <ul>
+        <li><a href="alab_management.lab_preferences.html#module-alab_management.lab_preferences">module</a>
+</li>
+      </ul></li>
+      <li>
     alab_management.lab_reset
 
       <ul>
@@ -623,6 +634,13 @@
 
       <ul>
         <li><a href="alab_management.resource_manager.resource_requester.html#module-alab_management.resource_manager.resource_requester">module</a>
+</li>
+      </ul></li>
+      <li>
+    alab_management.sample_task_ownership
+
+      <ul>
+        <li><a href="alab_management.sample_task_ownership.html#module-alab_management.sample_task_ownership">module</a>
 </li>
       </ul></li>
       <li>
@@ -779,6 +797,8 @@
 </li>
       <li><a href="alab_management.mcp_data_reports.html#alab_management.mcp_data_reports.call_tool">call_tool() (in module alab_management.mcp_data_reports)</a>
 </li>
+      <li><a href="alab_management.sample_task_ownership.html#alab_management.sample_task_ownership.caller_may_move_shared_sample">caller_may_move_shared_sample() (in module alab_management.sample_task_ownership)</a>
+</li>
       <li><a href="alab_management.experiment_cancel.html#alab_management.experiment_cancel.cancel_experiment_software_state">cancel_experiment_software_state() (in module alab_management.experiment_cancel)</a>
 </li>
       <li><a href="alab_management.task_view.task_view.html#alab_management.task_view.task_view.TaskView.CANCELABLE_LIVE_STATUS">CANCELABLE_LIVE_STATUS (TaskView attribute)</a>
@@ -835,8 +855,12 @@
 </li>
       <li><a href="alab_management.sample_view.sample_view.html#alab_management.sample_view.sample_view.SampleView.clear_sample_in_transit">clear_sample_in_transit() (SampleView method)</a>
 </li>
-      <li><a href="alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.close">close() (DeviceView method)</a>
+      <li><a href="alab_management.device_manager.html#alab_management.device_manager.DevicesClient.close">close() (DevicesClient method)</a>
+
+      <ul>
+        <li><a href="alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.close">(DeviceView method)</a>
 </li>
+      </ul></li>
       <li><a href="alab_management.resource_manager.resource_requester.html#alab_management.resource_manager.resource_requester.CombinedTimeoutError">CombinedTimeoutError</a>
 </li>
       <li><a href="alab_management.experiment_view.experiment_view.html#alab_management.experiment_view.experiment_view.ExperimentStatus.COMPLETED">COMPLETED (ExperimentStatus attribute)</a>
@@ -1011,6 +1035,8 @@
         <li><a href="alab_management.task_view.task_view.html#alab_management.task_view.task_view.TaskView.exists">(TaskView method)</a>
 </li>
       </ul></li>
+      <li><a href="alab_management.lab_preferences.html#alab_management.lab_preferences.expand_composites_enabled">expand_composites_enabled() (in module alab_management.lab_preferences)</a>
+</li>
       <li><a href="alab_management.builders.experimentbuilder.html#alab_management.builders.experimentbuilder.ExperimentBuilder">ExperimentBuilder (class in alab_management.builders.experimentbuilder)</a>
 </li>
       <li><a href="alab_management.experiment_manager.html#alab_management.experiment_manager.ExperimentManager">ExperimentManager (class in alab_management.experiment_manager)</a>
@@ -1145,12 +1171,14 @@
 </li>
       <li><a href="alab_management.lab_reset.html#alab_management.lab_reset.get_lab_idle_status">get_lab_idle_status() (in module alab_management.lab_reset)</a>
 </li>
-      <li><a href="alab_management.device_rpc_status.html#alab_management.device_rpc_status.get_lab_readiness">get_lab_readiness() (in module alab_management.device_rpc_status)</a>
+      <li><a href="alab_management.lab_preferences.html#alab_management.lab_preferences.get_lab_preferences">get_lab_preferences() (in module alab_management.lab_preferences)</a>
 </li>
-      <li><a href="alab_management.logger.html#alab_management.logger.DBLogger.get_latest_device_signal">get_latest_device_signal() (DBLogger method)</a>
+      <li><a href="alab_management.device_rpc_status.html#alab_management.device_rpc_status.get_lab_readiness">get_lab_readiness() (in module alab_management.device_rpc_status)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="alab_management.logger.html#alab_management.logger.DBLogger.get_latest_device_signal">get_latest_device_signal() (DBLogger method)</a>
+</li>
       <li><a href="alab_management.lab_view.html#alab_management.lab_view.LabView.get_locked_sample_positions">get_locked_sample_positions() (LabView method)</a>
 </li>
       <li><a href="alab_management.device_view.device.html#alab_management.device_view.device.BaseDevice.get_message">get_message() (BaseDevice method)</a>
@@ -1481,6 +1509,8 @@
 </li>
         <li><a href="alab_management.experiment_view.experiment_view.html#module-alab_management.experiment_view.experiment_view">alab_management.experiment_view.experiment_view</a>
 </li>
+        <li><a href="alab_management.lab_preferences.html#module-alab_management.lab_preferences">alab_management.lab_preferences</a>
+</li>
         <li><a href="alab_management.lab_reset.html#module-alab_management.lab_reset">alab_management.lab_reset</a>
 </li>
         <li><a href="alab_management.lab_view.html#module-alab_management.lab_view">alab_management.lab_view</a>
@@ -1494,6 +1524,8 @@
         <li><a href="alab_management.resource_manager.enums.html#module-alab_management.resource_manager.enums">alab_management.resource_manager.enums</a>
 </li>
         <li><a href="alab_management.resource_manager.resource_requester.html#module-alab_management.resource_manager.resource_requester">alab_management.resource_manager.resource_requester</a>
+</li>
+        <li><a href="alab_management.sample_task_ownership.html#module-alab_management.sample_task_ownership">alab_management.sample_task_ownership</a>
 </li>
         <li><a href="alab_management.sample_view.html#module-alab_management.sample_view">alab_management.sample_view</a>
 </li>
@@ -1692,6 +1724,8 @@
 </li>
       <li><a href="alab_management.resource_manager.resource_requester.html#alab_management.resource_manager.resource_requester.ResourceRequester.release_resources">release_resources() (ResourceRequester method)</a>
 </li>
+      <li><a href="alab_management.sample_task_ownership.html#alab_management.sample_task_ownership.release_sample_from_ending_task">release_sample_from_ending_task() (in module alab_management.sample_task_ownership)</a>
+</li>
       <li><a href="alab_management.lab_view.html#alab_management.lab_view.LabView.release_sample_position">release_sample_position() (LabView method)</a>
 
       <ul>
@@ -1872,9 +1906,11 @@
 </li>
       <li><a href="alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.set_attribute">set_attribute() (DeviceView method)</a>
 </li>
+      <li><a href="alab_management.config.html#alab_management.config.AlabOSConfig.set_item">set_item() (AlabOSConfig method)</a>
+</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="alab_management.config.html#alab_management.config.AlabOSConfig.set_item">set_item() (AlabOSConfig method)</a>
+      <li><a href="alab_management.lab_preferences.html#alab_management.lab_preferences.set_lab_preferences">set_lab_preferences() (in module alab_management.lab_preferences)</a>
 </li>
       <li><a href="alab_management.device_view.device.html#alab_management.device_view.device.BaseDevice.set_message">set_message() (BaseDevice method)</a>
 

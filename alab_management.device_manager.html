@@ -268,9 +268,11 @@
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_cancel.html">alab_management.experiment_cancel module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_manager.html">alab_management.experiment_manager module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.experiment_reopen.html">alab_management.experiment_reopen module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.lab_preferences.html">alab_management.lab_preferences module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_reset.html">alab_management.lab_reset module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.lab_view.html">alab_management.lab_view module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.logger.html">alab_management.logger module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="alab_management.sample_task_ownership.html">alab_management.sample_task_ownership module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.task_actor.html">alab_management.task_actor module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="alab_management.user_input.html">alab_management.user_input module</a></li>
 </ul>
@@ -460,6 +462,7 @@
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient"><code class="docutils literal notranslate"><span class="pre">DevicesClient</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.call"><code class="docutils literal notranslate"><span class="pre">DevicesClient.call()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.close"><code class="docutils literal notranslate"><span class="pre">DevicesClient.close()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.create_device_wrapper"><code class="docutils literal notranslate"><span class="pre">DevicesClient.create_device_wrapper()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.on_message"><code class="docutils literal notranslate"><span class="pre">DevicesClient.on_message()</span></code></a></li>
 </ul>
@@ -609,6 +612,21 @@ the method directly.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="alab_management.device_manager.DevicesClient.close">
+<span class="sig-name descname"><span class="pre">close</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/alab_management/device_manager.html#DevicesClient.close"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#alab_management.device_manager.DevicesClient.close" title="Link to this definition">#</a></dt>
+<dd><p>Stop the reply consumer and close the RabbitMQ connection.</p>
+<p><code class="docutils literal notranslate"><span class="pre">DevicesClient</span></code> opens a dedicated AMQP connection per instance. Callers that
+construct short-lived clients (dashboard routes, one-off scripts) must close them;
+otherwise each client permanently consumes an ephemeral TCP port until the process
+exits, which eventually surfaces as <code class="docutils literal notranslate"><span class="pre">WinError</span> <span class="pre">10048</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></span></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="alab_management.device_manager.DevicesClient.create_device_wrapper">
 <span class="sig-name descname"><span class="pre">create_device_wrapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">device_name</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/alab_management/device_manager.html#DevicesClient.create_device_wrapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#alab_management.device_manager.DevicesClient.create_device_wrapper" title="Link to this definition">#</a></dt>
 <dd><p>Create a wrapper over a device with <code class="docutils literal notranslate"><span class="pre">device_name</span></code>.</p>
@@ -731,6 +749,7 @@ the method directly.</p>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient"><code class="docutils literal notranslate"><span class="pre">DevicesClient</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.call"><code class="docutils literal notranslate"><span class="pre">DevicesClient.call()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.close"><code class="docutils literal notranslate"><span class="pre">DevicesClient.close()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.create_device_wrapper"><code class="docutils literal notranslate"><span class="pre">DevicesClient.create_device_wrapper()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#alab_management.device_manager.DevicesClient.on_message"><code class="docutils literal notranslate"><span class="pre">DevicesClient.on_message()</span></code></a></li>
 </ul>

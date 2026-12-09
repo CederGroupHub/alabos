@@ -265,9 +265,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.experiment_cancel.html">alab_management.experiment_cancel module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.experiment_manager.html">alab_management.experiment_manager module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.experiment_reopen.html">alab_management.experiment_reopen module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../alab_management.lab_preferences.html">alab_management.lab_preferences module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.lab_reset.html">alab_management.lab_reset module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.lab_view.html">alab_management.lab_view module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.logger.html">alab_management.logger module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../alab_management.sample_task_ownership.html">alab_management.sample_task_ownership module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.task_actor.html">alab_management.task_actor module</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../alab_management.user_input.html">alab_management.user_input module</a></li>
 </ul>
@@ -1088,20 +1090,40 @@
 <div class="viewcode-block" id="DeviceView.occupy_device">
 <a class="viewcode-back" href="../../../alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.occupy_device">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">occupy_device</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">device</span><span class="p">:</span> <span class="n">BaseDevice</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="n">ObjectId</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Occupy a device with given task id."""</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_update_status</span><span class="p">(</span>
-            <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">,</span>
-            <span class="n">required_status</span><span class="o">=</span><span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">IDLE</span><span class="p">,</span>
-            <span class="n">target_status</span><span class="o">=</span><span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">OCCUPIED</span><span class="p">,</span>
-            <span class="n">task_id</span><span class="o">=</span><span class="n">task_id</span><span class="p">,</span>
-        <span class="p">)</span>
+<span class="w">        </span><span class="sd">"""Occupy a device with given task id.</span>
+
+<span class="sd">        The update matches only a free device, or a device this task already</span>
+<span class="sd">        holds. Two tasks cannot both be told they own it.</span>
+<span class="sd">        """</span>
         <span class="n">device_name</span> <span class="o">=</span> <span class="n">device</span><span class="o">.</span><span class="n">name</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">device</span><span class="p">,</span> <span class="n">BaseDevice</span><span class="p">)</span> <span class="k">else</span> <span class="n">device</span>
-        <span class="c1"># Wait until the device status has been updated to OCCUPIED</span>
-        <span class="k">while</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">get_status</span><span class="p">(</span><span class="n">device_name</span><span class="o">=</span><span class="n">device_name</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>
-            <span class="o">!=</span> <span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">OCCUPIED</span><span class="o">.</span><span class="n">name</span>
-        <span class="p">):</span>
-            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span></div>
+        <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device_collection</span><span class="o">.</span><span class="n">update_one</span><span class="p">(</span>
+            <span class="p">{</span>
+                <span class="s2">"name"</span><span class="p">:</span> <span class="n">device_name</span><span class="p">,</span>
+                <span class="s2">"$or"</span><span class="p">:</span> <span class="p">[</span>
+                    <span class="p">{</span>
+                        <span class="s2">"status"</span><span class="p">:</span> <span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">IDLE</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                        <span class="s2">"task_id"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
+                        <span class="s2">"pause_status"</span><span class="p">:</span> <span class="n">DevicePauseStatus</span><span class="o">.</span><span class="n">RELEASED</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                    <span class="p">},</span>
+                    <span class="p">{</span><span class="s2">"task_id"</span><span class="p">:</span> <span class="n">task_id</span><span class="p">},</span>
+                <span class="p">],</span>
+            <span class="p">},</span>
+            <span class="p">{</span>
+                <span class="s2">"$set"</span><span class="p">:</span> <span class="p">{</span>
+                    <span class="s2">"status"</span><span class="p">:</span> <span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">OCCUPIED</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                    <span class="s2">"task_id"</span><span class="p">:</span> <span class="n">task_id</span><span class="p">,</span>
+                    <span class="s2">"last_updated"</span><span class="p">:</span> <span class="n">utc_now</span><span class="p">(),</span>
+                <span class="p">}</span>
+            <span class="p">},</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">matched_count</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_device</span><span class="p">(</span><span class="n">device_name</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Device's current status (</span><span class="si">{</span><span class="n">current</span><span class="p">[</span><span class="s1">'status'</span><span class="p">]</span><span class="si">}</span><span class="s2">) is "</span>
+                <span class="sa">f</span><span class="s2">"not in allowed set of statuses ['IDLE']. "</span>
+                <span class="sa">f</span><span class="s2">"Cannot change status to </span><span class="si">{</span><span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">OCCUPIED</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">. "</span>
+                <span class="sa">f</span><span class="s2">"Occupied by task </span><span class="si">{</span><span class="n">current</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'task_id'</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span>
+            <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="DeviceView.get_devices_by_task">
@@ -1399,6 +1421,29 @@
         <span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="DeviceView.accept_pause_request">
+<a class="viewcode-back" href="../../../alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.accept_pause_request">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">accept_pause_request</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">device_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Turn a requested pause into a pause without releasing the current task.</span>
+
+<span class="sd">        Status and task_id are left unchanged, so the sample that holds the</span>
+<span class="sd">        device keeps it. Returns False when the pause is no longer requested.</span>
+<span class="sd">        """</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device_collection</span><span class="o">.</span><span class="n">update_one</span><span class="p">(</span>
+            <span class="p">{</span>
+                <span class="s2">"name"</span><span class="p">:</span> <span class="n">device_name</span><span class="p">,</span>
+                <span class="s2">"pause_status"</span><span class="p">:</span> <span class="n">DevicePauseStatus</span><span class="o">.</span><span class="n">REQUESTED</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+            <span class="p">},</span>
+            <span class="p">{</span>
+                <span class="s2">"$set"</span><span class="p">:</span> <span class="p">{</span>
+                    <span class="s2">"pause_status"</span><span class="p">:</span> <span class="n">DevicePauseStatus</span><span class="o">.</span><span class="n">PAUSED</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                    <span class="s2">"last_updated"</span><span class="p">:</span> <span class="n">utc_now</span><span class="p">(),</span>
+                <span class="p">}</span>
+            <span class="p">},</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">modified_count</span> <span class="o">==</span> <span class="mi">1</span></div>
+
+
 <div class="viewcode-block" id="DeviceView.unpause_device">
 <a class="viewcode-back" href="../../../alab_management.device_view.device_view.html#alab_management.device_view.device_view.DeviceView.unpause_device">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">unpause_device</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">device_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
@@ -1410,8 +1455,13 @@
             <span class="s2">"last_updated"</span><span class="p">:</span> <span class="n">utc_now</span><span class="p">(),</span>
         <span class="p">}</span>
 
-        <span class="c1"># Unless the device is currently paused, we will leave its task status unchanged.</span>
-        <span class="k">if</span> <span class="n">DevicePauseStatus</span><span class="p">[</span><span class="n">device</span><span class="p">[</span><span class="s2">"pause_status"</span><span class="p">]]</span> <span class="o">==</span> <span class="n">DevicePauseStatus</span><span class="o">.</span><span class="n">PAUSED</span><span class="p">:</span>
+        <span class="c1"># A pause that started while the device was idle has no holder, so releasing</span>
+        <span class="c1"># it makes the device idle again. A pause taken between programs still has</span>
+        <span class="c1"># the sample's task_id; leave that reservation OCCUPIED.</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">DevicePauseStatus</span><span class="p">[</span><span class="n">device</span><span class="p">[</span><span class="s2">"pause_status"</span><span class="p">]]</span> <span class="o">==</span> <span class="n">DevicePauseStatus</span><span class="o">.</span><span class="n">PAUSED</span>
+            <span class="ow">and</span> <span class="n">device</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"task_id"</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="p">):</span>
             <span class="n">update_dict</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
                 <span class="p">{</span>
                     <span class="s2">"status"</span><span class="p">:</span> <span class="n">DeviceTaskStatus</span><span class="o">.</span><span class="n">IDLE</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
