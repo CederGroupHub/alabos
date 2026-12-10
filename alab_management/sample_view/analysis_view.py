@@ -306,6 +306,7 @@ class AnalysisView:
         include_errors: bool = False,
         include_claimed: bool = False,
         created_since: datetime | None = None,
+        tag: str | None = None,
     ) -> list[dict[str, Any]]:
         """Samples that carry ``data_source``'s input data but no result whose ``params_hash`` is the caller's.
 
@@ -314,7 +315,8 @@ class AnalysisView:
         hand-written result) counts as fresh and is left alone. Errors are skipped unless ``include_errors``,
         because when to retry an error is the caller's policy, not AlabOS's. With ``created_since``, only samples
         created at or after it are listed (by the creation time in the sample id; a naive time is UTC), so a service
-        that starts on a running lab can leave the samples made before it alone.
+        that starts on a running lab can leave the samples made before it alone. With ``tag``, only samples carrying
+        that tag are listed, so a service can analyze one group's samples instead of every sample on the lab.
         """
         field = self.result_field(kind)
         if not isinstance(params_hash, str) or not params_hash.strip():
@@ -333,6 +335,8 @@ class AnalysisView:
         }
         if not include_claimed:
             query["$and"].append(self._claimable_query(kind, owner))
+        if tag:
+            query["$and"].append({"tags": tag})
         if created_since is not None:
             if created_since.tzinfo is None:
                 created_since = created_since.replace(tzinfo=timezone.utc)

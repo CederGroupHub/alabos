@@ -64,8 +64,8 @@ def samples():
     """Create samples on request and remove them (and their completed-DB copies) afterwards."""
     created: list[ObjectId] = []
 
-    def make(name: str, metadata: dict) -> ObjectId:
-        sample_id = sample_view.create_sample(name=name, metadata=metadata)
+    def make(name: str, metadata: dict, tags: list[str] | None = None) -> ObjectId:
+        sample_id = sample_view.create_sample(name=name, tags=tags, metadata=metadata)
         created.append(sample_id)
         return sample_id
 
@@ -696,6 +696,15 @@ def test_one_sample_comes_with_its_whole_metadata_on_request(client, samples):
     full = client.get(f"/api/data/samples/{sample_id}", query_string={"full": "1"}).get_json()["data"]["sample"]
     assert full["metadata"]["heating_results"] == heating
     assert full["name"] == summary["name"] and full["sample_id"] == summary["sample_id"]
+
+
+def test_pending_can_list_only_samples_with_a_tag(client, samples):
+    tagged = samples("api_tagged", ALAB_ONE_DATA, tags=["lab_agent", "campaign:c1"])
+    untagged = samples("api_untagged", ALAB_ONE_DATA)
+
+    only_tagged = _pending_ids(client, limit=500, tag="lab_agent")
+    assert str(tagged) in only_tagged and str(untagged) not in only_tagged
+    assert str(untagged) in _pending_ids(client, limit=500)
 
 
 def test_pending_can_leave_out_samples_created_before_a_time(client, samples):
