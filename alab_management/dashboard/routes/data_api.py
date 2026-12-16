@@ -502,6 +502,7 @@ def list_pending():
             include_errors=_flag(request.args.get("include_errors")),
             include_claimed=_flag(request.args.get("include_claimed")),
             created_since=_created_since(request.args.get("created_since")),
+            tag=request.args.get("tag") or None,
         )
     except ValueError as exception:
         return _invalid(exception)
